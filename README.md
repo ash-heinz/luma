@@ -1,10 +1,34 @@
-# Luma photo editor
+# Luma Photo Editor
 
-Open **Luma.html** in a current desktop version of Chrome or Edge. Luma runs offline with the sample photos, the editor and the camera decoder in one file. There is no sign-in, upload or AI processing. You can also serve the included **dist** directory with a static web server. Choose **More → Check this browser** to test DNG decoding, monochrome PNG export, ZIP creation and local photo storage with test images.
+[![Verify Luma](https://github.com/ash-heinz/luma/actions/workflows/verify.yml/badge.svg)](https://github.com/ash-heinz/luma/actions/workflows/verify.yml)
+
+Luma is a local photo editor for people who want manual control over tone and color. It develops camera files, edits images without changing the originals, and exports individual photos or a ZIP. Photos stay on your device. The editor has no account, analytics, remote API or AI features.
+
+![Desktop editor with the histogram, Light and Color controls, and ten sample photos](docs/desktop.jpg)
+
+## Run Luma
+
+Use **Node.js 22 or newer**. The app has no runtime packages to install.
+
+```sh
+git clone https://github.com/ash-heinz/luma.git
+cd luma
+npm start
+```
+
+Open [the editor](http://127.0.0.1:4173) in a current Chrome or Edge browser. Select **Import**, drag in a photo, or start with the included samples. Use **More → Check this browser** to test the camera decoder, monochrome export, ZIP generation and storage. To work offline, open the hosted editor once over HTTPS or localhost and let it finish installing. A new version takes over after you close the old tabs.
+
+For a portable copy, run `npm run build` and open **Luma.html**. It includes all ten sample images and the camera decoder. The web and standalone copies use separate browser storage. Keep your originals and export any finished edits before switching.
+
+- [Deployment and rollback](DEPLOYMENT.md)
+- [Validation and limitations](VALIDATION.md)
+- [Phone layout](docs/phone.jpg)
+
+Use the **Profile** menu and **B&W** switch above Light for a starting point. Hold the eye beside a changed section to check its effect. Press **T** to focus on the photograph. Tab and Shift+Tab move through controls. If the status says **Session only**, choose **Local storage → Retry saving** or export your work before closing the tab.
 
 To try batch editing straight away, press **B**, choose **Golden Hour** under **Edit source**, and select a few photos. Use **Before edits** and **Show preview** to compare. **Export ZIP** produces edited copies without changing the library. **Apply edits** saves the settings to each selected photo.
 
-## What's new
+## Editing tools
 
 - **Edit** now includes profiles, independent profile strength, four parametric curve ranges, curve presets, saturation refinement, targeted color edits, an eight-channel monochrome mix and Point Color. Hold the eye next to a changed section to preview the photo without that section. The effect returns when you release.
 - **Masks** supports adding, subtracting and intersecting components, rotating radial masks, setting brush density, renaming, duplicating and inverting. Local controls include color grading, colorize, hue, Point Color, glow, grain, sharpness, blur, noise, moiré reduction and defringe.
@@ -89,4 +113,4 @@ The development stage uses LibRaw and creates a lossless PNG of the developed 8-
 - From this directory, run `node bundle.cjs` to regenerate **dist/decoder.js** and **Luma.html**. Run `node verify.cjs` for the dependency-free tests of pixel adjustments, persistence and editing controls.
 - For native canvas checks, install `@napi-rs/canvas` in the development environment and run `node audit.cjs` followed by `node visual-qa.cjs`. An example with additional camera fixtures is `node visual-qa.cjs photo.nef photo.cr2`. These files must be supplied locally. The script writes rendered proofs and a sample ZIP to **qa-output**. Use `node diagnostic.cjs test.dng` to create a small Bayer test file.
 - **VALIDATION.md** describes the results, limitations and test environment.
-- The native checks execute the bundled rendering and worker programs with test adapters. They do not exercise a browser's page layout, storage permissions or download prompts. The built-in browser check runs directly on the device.
+- The native checks execute the bundled rendering and worker programs with test adapters. The browser suite runs the hosted app and the standalone HTML in Chrome. See **DEPLOYMENT.md** for test instructions.
