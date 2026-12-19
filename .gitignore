@@ -1,0 +1,10 @@
+/Luma.html
+/dist/decoder.js
+/qa-output/
+/build/
+node_modules/
+.env*
+*.log
+.DS_Store
+Thumbs.db
+*.bundle
