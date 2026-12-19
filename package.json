@@ -1,0 +1,20 @@
+{
+  "name": "luma-photo-editor",
+  "version": "1.0.0-rc.1",
+  "private": true,
+  "description": "An offline photo editor with manual adjustments, local RAW development and batch export.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.cjs",
+    "start": "node build.cjs && node server.cjs",
+    "test": "node build.cjs && node verify.cjs && node --test tests/release.test.cjs",
+    "test:pixels": "node audit.cjs && node visual-qa.cjs",
+    "test:browser": "node tests/browser.cjs"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "0.1.100",
+    "playwright": "1.60.0"
+  }
+}

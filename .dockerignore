@@ -1,0 +1,11 @@
+*
+!dist/
+!dist/**
+!vendor/
+!vendor/**
+!build.cjs
+!bundle.cjs
+!diagnostic.cjs
+!server.cjs
+!worker.template.js
+dist/decoder.js
