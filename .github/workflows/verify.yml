@@ -1,0 +1,49 @@
+name: Verify Luma
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  editor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+      - run: npm install --no-audit --no-fund
+      - run: npm run test:pixels
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-checks
+          path: qa-output/browser/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luma-release
+          path: |
+            Luma.html
+            build/
+          retention-days: 14
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t luma-test .
+      - run: |
+          docker run -d --name luma-http -p 127.0.0.1:4173:4173 luma-test
+          curl --retry-connrefused --retry 5 --fail http://127.0.0.1:4173/healthz
