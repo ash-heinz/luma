@@ -18,7 +18,7 @@ async function run(){
  let browser,page;
  const errors=[];
  try{
-  browser=await chromium.launch({headless:true});
+  browser=await chromium.launch({headless:true,channel:process.env.LUMA_BROWSER||undefined});
   const context=await browser.newContext({viewport,acceptDownloads:true});
   page=await context.newPage();
   page.setDefaultTimeout(30000);
