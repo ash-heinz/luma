@@ -172,7 +172,7 @@ function catalog(){
 }
 function setupLibrary(){
  window.addEventListener('keydown',e=>{
-  if(!ready||dialog.open||processing||exporting||e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,textarea,select'))return;
+  if(!ready||dialog.open||!menu.hidden||processing||exporting||e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,textarea,select'))return;
   const k=e.key.toLowerCase();
   if(k==='x'||k==='u'){p.reject=k==='x';p.flag=false;film();persist();toast(p.reject?'Marked as rejected':'Flag removed')}
   if(k==='v'){s.bw=!s.bw;commit('Black & white',true)}

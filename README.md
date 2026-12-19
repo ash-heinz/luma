@@ -67,7 +67,7 @@ Under **More → Photo merge**, select 2 to 9 images with a common aspect ratio.
 | Rate, clear rating, flag | 1 to 5, 0, P |
 | Crop, edit, mask overlay | R, E, O |
 | Compare, clipping warnings | Y, J |
-| Fit, actual pixels, focus view | Ctrl+0, Z, Tab |
+| Fit, actual pixels, focus view | Ctrl+0, Z, T |
 | Open shortcut help | ? |
 
 ## Export choices

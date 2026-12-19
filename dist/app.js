@@ -21,7 +21,14 @@ function saveStore(k,v){try{localStorage.setItem('luma.'+k,JSON.stringify(v));re
 function database(){return new Promise((resolve,reject)=>{
  const open=indexedDB.open('LumaLibrary',1);
  open.onupgradeneeded=()=>open.result.createObjectStore('photos',{keyPath:'id'});
- open.onsuccess=()=>resolve(open.result);open.onerror=()=>reject(open.error)
+ let finished=false;
+ const timer=setTimeout(()=>{finished=true;resolve(null)},5000);
+ open.onsuccess=()=>{
+  clearTimeout(timer);if(finished){open.result.close();return}
+  open.result.onversionchange=()=>open.result.close();resolve(open.result)
+ };
+ open.onerror=()=>{clearTimeout(timer);reject(open.error)};
+ open.onblocked=()=>{finished=true;clearTimeout(timer);resolve(null)}
 })}
 const db=database().catch(()=>null);
 async function dbRun(method,arg){
@@ -31,22 +38,23 @@ async function dbRun(method,arg){
 let notice;
 function toast(s,delay=2300){clearTimeout(notice);$('#toast').textContent=s;$('#toast').classList.add('visible');notice=setTimeout(()=>$('#toast').classList.remove('visible'),delay)}
 function entry(id,name,url,file){
- const data=getStore(id,{});
+ const data=getStore(id,{})||{};
+ const thumbnail=typeof data.thumb==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(data.thumb)?data.thumb:url;
  const state=restoreState(data.state);
- return {id,name,url,file,thumb:data.thumb||url,meta:data.meta||{},versions:data.versions||[],reject:!!data.reject,flag:!!data.flag,rating:data.rating||0,state,steps:[{name:data.state?'Saved edits':'Original',state:copy(state)}],index:0}
+ return {id,name,url,file,thumb:thumbnail,meta:data.meta&&typeof data.meta==='object'?data.meta:{},versions:Array.isArray(data.versions)?data.versions.filter(v=>v&&typeof v.name==='string'&&v.state):[],reject:!!data.reject,flag:!!data.flag,rating:Number.isInteger(data.rating)?clamp(data.rating,0,5):0,state,steps:[{name:data.state?'Saved edits':'Original',state:copy(state)}],index:0}
 }
 const samples=['Alpine Dawn','Evergreen','Sahara','Big Sur','Golden Hour','Summit','North Coast','Tokyo Rain','Last Light','Cascade'];
 const sampleURL=i=>'images/'+i+'.jpg';
 let photos=samples.map((n,i)=>entry('demo'+i,n+'.jpg',sampleURL(i))),p=photos[0],s=p.state;
 let tool='edit',ready=false,loading=0,zoom=0,fit=1,pan=[0,0],split=false,cut=.5,show=false,clip=[false,false],histogram,drag,space=false,brushPos;
-let maskId=null,overlay=false,pick='',healSource=null,healIndex=-1,ratio='Free',channel=0,hue=0,grade=1,custom=getStore('presets',[]),clipboard=null;
+let maskId=null,overlay=false,pick='',healSource=null,healIndex=-1,ratio='Free',channel=0,hue=0,grade=1,custom=[getStore('presets',[])].flat().filter(v=>Array.isArray(v)&&typeof v[0]==='string'&&v[1]&&typeof v[1]==='object'),clipboard=null;
 const opts={size:7,softness:65,flow:100,opacity:100,mode:'Heal',eraser:false};
 let expanded=new Set(['Light','Color']),requested=false,busy=false,jobId=0,activeJob=0,refineTimer,worker,fallback,renderSeq=0,exporting=false;
 let srcBitmap,source;
 function startWorker(){
  try{
   const url=URL.createObjectURL(new Blob([spline.toString(),';',createEngine.toString(),';(',workerMain.toString(),')()'],{type:'text/javascript'}));
-  worker=new Worker(url);worker.onmessage=e=>receive(e.data);
+  try{worker=new Worker(url)}finally{URL.revokeObjectURL(url)}worker.onmessage=e=>receive(e.data);
   worker.onerror=e=>{e.preventDefault();worker.terminate();worker=null;fallback=createEngine();if(source)fallback.load(source);busy=false;if(exporting)failExport();else if(ready)requestRender()}
  }catch{fallback=createEngine()}
 }
@@ -77,6 +85,7 @@ function dispatch(){
 }
 function receive(result){
  if(result.id===exporting?.id){finishExport(result);return}
+ if(result.id!==activeJob)return;
  busy=false;
  if(result.error)toast('Preview failed. Try a smaller image.');
  else if(ready&&loading===renderSeq){
@@ -86,7 +95,7 @@ function receive(result){
   histogram=result.hist;paintHistogram();layout();
   frame.style.visibility='visible';
   if(tool==='presets')presetImages();
-  if(!requested&&p.index>=0&&!clip[0]&&!clip[1]&&tool!=='crop'&&!overlay&&p.refreshThumb){
+  if(!requested&&!bypass&&!visualPoint&&!showSpots&&p.index>=0&&!clip[0]&&!clip[1]&&tool!=='crop'&&!overlay&&p.refreshThumb){
    const thumb=document.createElement('canvas'),t=Math.min(190/photo.width,150/photo.height);
    thumb.width=Math.max(1,photo.width*t);thumb.height=Math.max(1,photo.height*t);thumb.getContext('2d').drawImage(photo,0,0,thumb.width,thumb.height);
    p.thumb=thumb.toDataURL('image/jpeg',.84);p.refreshThumb=false;
@@ -190,6 +199,7 @@ async function choose(a){
  $('#strip .selected')?.scrollIntoView({block:'nearest',inline:'nearest'});
  try{
   const im=await loadImage(a.url);
+  if(seq!==loading)return;
   const bitmap=await createImageBitmap(im);
   if(seq!==loading){bitmap.close();return}
   source=im;p.w=im.naturalWidth;p.h=im.naturalHeight;send({bitmap});ready=true;
@@ -283,11 +293,19 @@ const maskTypes={brush:'Brush',linear:'Linear gradient',radial:'Radial gradient'
 function masksPanel(){return maskPanel()}
 function healPanel(){return repairPanel()}
 function build(){
+ const active=document.activeElement;
+ const focusKey=active?.dataset&&(panel.contains(active)||$('#rail').contains(active))?
+  ['section','act','hue','grade','channel','reset','paint','heal'].find(k=>active.hasAttribute('data-'+k)):null;
+ const focusId=active?.id&&panel.contains(active)?active.id:null;
  $('#rail').innerHTML=tools.map(k=>(k==='history'?'<i class="sep"></i>':'')+act(k,labels[k],k,tool===k?'on':'' )).join('')+act('help','','help','','Help & shortcuts (?)');
  $('[data-act=compare]').classList.toggle('on',split);
  $('#histogram').hidden=tool!=='edit';
  if(tool==='edit')panel.innerHTML=rawPanel()+editPanel();
  else panel.innerHTML='<div class="tool">'+(tool==='crop'?cropPanel():tool==='presets'?presetPanel():tool==='masks'?masksPanel():tool==='heal'?healPanel():versionButtons()+p.steps.map((item,i)=>act('step-'+i,esc(item.name),i===p.index?'check':'','menuItem '+(i===p.index?'on':''))).reverse().join(''))+'</div>';
+ $('#rail button.on')?.setAttribute?.('aria-current','true');
+ $('[data-act=compare]').setAttribute?.('aria-pressed',String(split));
+ if(focusId)document.getElementById(focusId)?.focus({preventScroll:true});
+ else if(focusKey)$$('#panels button,#rail button').find(b=>b.dataset[focusKey]===active.dataset[focusKey])?.focus({preventScroll:true});
  drawCurve();drawWheel();if(tool==='presets')presetImages()
 }
 function switchTool(k){
@@ -578,13 +596,22 @@ function endDrag(e){
 window.addEventListener('pointerup',endDrag);window.addEventListener('pointercancel',endDrag);
 stage.addEventListener('wheel',e=>{if(!ready)return;e.preventDefault();setZoom((zoom||fit)*(e.deltaY<0?1.15:1/1.15),norm(e,frame))},{passive:false});
 strip.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)){e.preventDefault();strip.scrollLeft+=e.deltaY}},{passive:false});
+let opener;
+function dismissMenu(restore=false){
+ if(menu.hidden)return;
+ menu.hidden=true;opener?.setAttribute('aria-expanded','false');
+ if(restore)opener?.focus({preventScroll:true});
+ opener=null;
+}
 function popup(el,rows){
+ opener=el;opener.setAttribute('aria-expanded','true');
  menu.innerHTML=rows.map(row=>row==='-'?'<hr>':act(row[0],row[1]+(row[3]?'<small>'+row[3]+'</small>':''),row[2],'menuItem')).join('');
  menu.hidden=false;const r=el.getBoundingClientRect(),W=menu.offsetWidth,H=menu.offsetHeight;
- menu.style.left=clamp(r.left,6,innerWidth-W-6)+'px';menu.style.top=(r.bottom+H+6>innerHeight?Math.max(6,r.top-H-6):r.bottom+6)+'px'
+ menu.style.left=clamp(r.left,6,innerWidth-W-6)+'px';menu.style.top=(r.bottom+H+6>innerHeight?Math.max(6,r.top-H-6):r.bottom+6)+'px';
+ menu.querySelector('button')?.focus({preventScroll:true})
 }
 function modal(title,html,cls=''){
- menu.hidden=true;dialog.className=cls;dialog.innerHTML='<div class="between"><h2 id="dialogTitle">'+esc(title)+'</h2>'+act('close','','x','','Close')+'</div>'+html;
+ dismissMenu();dialog.className=cls;dialog.innerHTML='<div class="between"><h2 id="dialogTitle">'+esc(title)+'</h2>'+act('close','','x','','Close')+'</div>'+html;
  if(!dialog.open)dialog.showModal();dialog.scrollTop=0
 }
 function keylines(rows,keys=false){return rows.map(([left,right])=>'<div class="keyline"><span>'+esc(left)+'</span><span>'+(keys?'<kbd>'+right+'</kbd>':esc(right))+'</span></div>').join('')}
@@ -652,7 +679,7 @@ async function action(id,el){
   case 'applyRaw':return redevelop({balance:$('#rawWB').value,highlight:$('#rawHi').value,light:$('#rawLight').value,ev:+$('#rawEV').value,quality:$('#rawQuality').value});
   case 'batch':batchPanel();break;
   case 'batchUndo':undoBatch();break;
-  case 'help':modal('Help & shortcuts','<p class="help">Drop JPEG, PNG, WebP or camera RAW files onto the editor. Choose Develop RAW to change processing. Press B to apply settings and export a ZIP. Changes are saved in this browser. Double-click a slider to reset it. Scroll over a photo to zoom and drag to pan.</p>'+keylines([['Import','Ctrl + O'],['Batch edit & export','B'],['Export','Ctrl + Shift + E'],['Undo / redo','Ctrl + Z / Ctrl + Y'],['Copy / paste settings','Ctrl + C / V'],['Previous / next','← / →'],['Show original','Hold \\'],['Compare','Y'],['Crop / edit','R / E'],['Mask overlay','O'],['Clipping warnings','J'],['Rate / pick / reject / unflag','0–5 / P / X / U'],['Black & white','V'],['Filmstrip / grid','F / G'],['Focus view','Tab'],['Fit / actual pixels','0 (Ctrl) / Z']],true));break;
+  case 'help':modal('Help & shortcuts','<p class="help">Drop JPEG, PNG, WebP or camera RAW files onto the editor. Choose Develop RAW to change processing. Press B to apply settings and export a ZIP. Changes are saved in this browser. Double-click a slider to reset it. Scroll over a photo to zoom and drag to pan.</p>'+keylines([['Import','Ctrl + O'],['Batch edit & export','B'],['Export','Ctrl + Shift + E'],['Undo / redo','Ctrl + Z / Ctrl + Y'],['Copy / paste settings','Ctrl + C / V'],['Previous / next','← / →'],['Show original','Hold \\'],['Compare','Y'],['Crop / edit','R / E'],['Mask overlay','O'],['Clipping warnings','J'],['Rate / pick / reject / unflag','0–5 / P / X / U'],['Black & white','V'],['Filmstrip / grid','F / G'],['Focus view','T'],['Fit / actual pixels','0 (Ctrl) / Z']],true));break;
   case 'undo':go(p.index-1);break;
   case 'redo':go(p.index+1);break;
   case 'reset':resetStudio();s=p.state=defaults();maskId=null;healIndex=-1;ratio='Free';switchTool('edit');commit('Reset edits',true);toast('Edits reset · Ctrl+Z to undo');break;
@@ -661,12 +688,12 @@ async function action(id,el){
   case 'export':exportPanel();break;
   case 'download':startExport();break;
   case 'flag':p.flag=!p.flag;if(p.flag)p.reject=false;film();persist();break;
-  case 'strip':document.body.classList.toggle('hideStrip');break;
+  case 'strip':$('[data-act=strip]').setAttribute('aria-pressed',!document.body.classList.toggle('hideStrip'));break;
   case 'full':document.body.classList.toggle('focus');break;
   case 'compare':if(['crop','heal','masks'].includes(tool))switchTool('edit');split=!split;cut=.5;build();layout();break;
   case 'zoom':popup(el,[0,.25,.5,.75,1,1.5,2,3,4].map(v=>['z-'+v,v?v*100+'%':'Fit to view',v===zoom?'check':'']));break;
   case 'in':case 'out':setZoom((zoom||fit)*(id==='in'?1.25:.8));break;
-  case 'hist':$('#histogram').classList.toggle('closed');break;
+  case 'hist':el.setAttribute('aria-expanded',!$('#histogram').classList.toggle('closed'));break;
   case 'dark':case 'bright':{const i=+(id==='bright');clip[i]=!clip[i];el.classList.toggle('on',clip[i]);requestRender();break}
   case 'auto':autoLight();break;
   case 'standard':s.profile='Standard';s.profileAmount=100;commit('Reset profile',true);break;
@@ -698,12 +725,21 @@ async function action(id,el){
    const file=new File([p.file||await (await fetch(p.url)).blob()],old.name.replace(/(\.[^.]+)$/,' copy$1'),{type:old.file?.type||'image/jpeg'});
    const added=await importFiles([file]);if(added?.length){if(canDevelop(p)&&canDevelop(old)&&JSON.stringify(old.settings)!==JSON.stringify(p.settings))await redevelop(old.settings);s=p.state=copy(old.state);commit('Copy edits',true)}break}
   case 'remove':modal('Remove photo?','<p>This removes the local copy and its edits from Luma. Your original file stays on your device.</p>'+act('confirmRemove','Remove photo','trash','btn secondary wide'));break;
-  case 'confirmRemove':{const old=p;dialog.close();photos=photos.filter(a=>a!==old);await choose(photos[0]);await dbRun('delete',old.id);try{localStorage.removeItem('luma.'+old.id)}catch{}URL.revokeObjectURL(old.url);break}
+  case 'confirmRemove':{
+   const old=p;
+   if(!old.file)return;
+   el.disabled=true;
+   const removed=await dbRun('delete',old.id);
+   if(!removed&&!old.temporary){el.disabled=false;dialog.close();toast('Storage is unavailable. Photo kept in the library.',4500);break}
+   dialog.close();photos=photos.filter(a=>a!==old);batchIds.delete(old.id);
+   try{localStorage.removeItem('luma.'+old.id)}catch{}
+   URL.revokeObjectURL(old.url);await choose(photos[0]);break
+  }
  }
 }
 document.addEventListener('click',e=>{
  const el=e.target.closest('button');
- if(!menu.hidden)menu.hidden=true;
+ if(!menu.hidden)dismissMenu(menu.contains(el));
  if(!el||exporting)return;const d=el.dataset;
  if(d.act)return action(d.act,el);
  if(processing)return;
@@ -753,6 +789,16 @@ dialog.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
  const k=e.key.toLowerCase(),ctrl=e.ctrlKey||e.metaKey;
  if(dialog.open){if($('#batchBoard')&&ctrl&&k==='a'&&!e.target.matches('input,select')){e.preventDefault();$('#batchAll').click();return}if(k==='enter'&&$('#presetName'))action('saveLook');return}
+ if(!menu.hidden){
+  if(k==='escape'){e.preventDefault();dismissMenu(true);return}
+  if(['arrowdown','arrowup','home','end'].includes(k)){
+   e.preventDefault();const items=$$('#menu button'),j=items.indexOf(document.activeElement);
+   items[k==='home'?0:k==='end'?items.length-1:(j+(k==='arrowup'?-1:1)+items.length)%items.length]?.focus();return
+  }
+  if(k==='tab')dismissMenu(true);
+  return
+ }
+ if(k==='tab'||(k===' '&&e.target.closest('button')))return;
  if(e.target.matches('input:not([type=range]),select,textarea')){if(k==='enter')e.target.blur();return}
  if(k==='escape'){visualPoint=false;showSpots=false;menu.hidden=true;pick='';split=false;document.body.classList.remove('focus');switchTool('edit');return}
  if(drag||!ready)return;
@@ -769,7 +815,7 @@ document.addEventListener('keydown',e=>{
  if(k==='z'){setZoom(zoom?0:1);return}
  if(k==='arrowright'||k==='arrowleft'){e.preventDefault();choose(photos[(photos.indexOf(p)+(k==='arrowright'?1:-1)+photos.length)%photos.length]);return}
  if(/^[0-5]$/.test(k)){p.rating=+k;film();persist();return}
- const id=({e:'edit',r:'crop',p:'flag',i:'info',y:'compare',f:'strip',g:'grid',b:'batch',tab:'full','?':'help','+':'in','=':'in','-':'out'})[k];
+ const id=({e:'edit',r:'crop',p:'flag',i:'info',y:'compare',f:'strip',g:'grid',b:'batch',t:'full','?':'help','+':'in','=':'in','-':'out'})[k];
  if(id){e.preventDefault();action(id)}
 });
 window.addEventListener('keyup',e=>{if(e.key==='\\'){show=false;layout()}if(e.key===' '){space=false;layout()}});
@@ -779,14 +825,17 @@ window.addEventListener('dragover',e=>{e.preventDefault();if(e.dataTransfer.type
 window.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag')});
 window.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag');if(!exporting&&!processing){dialog.close();importFiles(e.dataTransfer.files)}});
 window.addEventListener('paste',e=>{if(!dialog.open&&e.clipboardData.files.length)importFiles(e.clipboardData.files)});
-new ResizeObserver(()=>{layout();menu.hidden=true}).observe(stage);
+new ResizeObserver(()=>{layout();if(!menu.hidden)dismissMenu()}).observe(stage);
 $$('[data-icon]').forEach(el=>{el.innerHTML=icon(el.dataset.icon);if(el.title)el.setAttribute('aria-label',el.title)});
 async function init(){
  setupStudio();setupLibrary();startWorker();build();film();
- const files=await dbRun('getAll')||[];for(const item of files){const a=entry(item.id,item.file.name,URL.createObjectURL(item.renderFile||item.file),item.file);
+ const files=await dbRun('getAll')||[];for(const item of files){
+  if(!item||typeof item.id!=='string'||!item.id.startsWith('file')||!(item.file instanceof Blob)||typeof item.file.name!=='string'||item.renderFile&&!(item.renderFile instanceof Blob))continue;
+  const a=entry(item.id,item.file.name,URL.createObjectURL(item.renderFile||item.file),item.file);
   Object.assign(a,{raw:item.raw,settings:item.settings,renderFile:item.renderFile,preview:item.thumb});
   if(canDevelop(a))a.steps[0].settings=copy(a.settings||initialRaw());
-  if(a.thumb===a.url)a.thumb=item.thumb||a.url;photos.unshift(a)}
- await choose(photos.find(a=>a.id===getStore('selection','demo0'))||photos[0])
+  if(a.thumb===a.url&&typeof item.thumb==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(item.thumb))a.thumb=item.thumb;photos.unshift(a)}
+ const selected=getStore('selection','demo0');
+ await choose(photos.find(a=>a.id===selected)||photos[0])
 }
 init();

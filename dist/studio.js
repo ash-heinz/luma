@@ -14,9 +14,53 @@ function newShape(type){
 function newMask(type){
  return {...newShape(type),id:Date.now()+Math.random(),visible:true,amount:100,parts:[],exposure:0,contrast:0,highlights:0,shadows:0,whites:0,blacks:0,temp:0,tint:0,saturation:0,vibrance:0,dehaze:0,hue:0,colorizeHue:0,colorize:0,texture:0,clarity:0,grain:0,glow:0,sharpen:0,noise:0,moire:0,defringe:0,soften:0,zone:[0,0,0,0],grades:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]],blending:50,balance:0,points:[]}
 }
+// Repair bad sections individually so an interrupted write cannot lock the library.
 function restoreState(data){
- const result={...defaults(),...data};
- result.masks=result.masks.map(m=>({...newMask(m.type),...m}));return result
+ const list=v=>Array.isArray(v)?v:[];
+ const vec=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(Number.isFinite);
+ const matches=(value,sample)=>Array.isArray(sample)?
+  Array.isArray(value)&&value.length===sample.length&&sample.every((v,i)=>matches(value[i],v)):
+  typeof value===typeof sample&&(typeof sample!=='number'||Number.isFinite(value));
+ const overlay=(base,item)=>{
+  for(const [k,def] of Object.entries(base)){
+   const val=item?.[k];
+   if(matches(val,def)&&typeof def!=='object')base[k]=val;
+   else if(Array.isArray(def)&&def.length&&matches(val,def))base[k]=val;
+  }
+  base.points=list(item?.points).filter(q=>vec(q?.rgb,3)).map(q=>{
+   const clean=makePoint(q.rgb);
+   for(const k in clean)if(Number.isFinite(q[k]))clean[k]=q[k];
+   return clean
+  });
+  return base
+ };
+ const result=overlay(defaults(),data);
+ if(!profiles.includes(result.profile))result.profile='Standard';
+ if(![0,1,2,3].includes(result.turn))result.turn=0;
+ const r=data?.crop;
+ if(r&&[r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.x>=0&&r.y>=0&&r.w>0&&r.h>0&&r.x+r.w<=1.000001&&r.y+r.h<=1.000001)result.crop={x:r.x,y:r.y,w:r.w,h:r.h};
+ for(let i=0;i<4;i++){
+  const a=data?.curves?.[i];
+  if(Array.isArray(a)&&a.length>=2&&a.length<=256&&a[0]?.[0]===0&&a.at(-1)?.[0]===255&&a.every((v,j)=>vec(v,2)&&v.every(x=>x>=0&&x<=255)&&(!j||a[j-1][0]<v[0])))result.curves[i]=a
+ }
+ const validShape=m=>['brush','linear','radial','sample','luminance'].includes(m?.type);
+ const shape=(base,m)=>{
+  const part=overlay(base,m);
+  if(vec(m.line,4))part.line=m.line;
+  if(vec(m.sample,3))part.sample=m.sample;
+  if(['Add','Subtract','Intersect'].includes(m.op))part.op=m.op;
+  part.strokes=list(m.strokes).filter(b=>b&&[b.r,b.f,b.flow].every(Number.isFinite)&&b.r>0&&Array.isArray(b.points)&&b.points.length&&b.points.every(p=>vec(p,2)));
+  return part
+ };
+ result.masks=list(data?.masks).filter(validShape).map(m=>{
+  const layer=shape(newMask(m.type),m);
+  layer.parts=list(m.parts).filter(validShape).map(p=>shape(newShape(p.type),p));
+  if(typeof m.name==='string')layer.name=m.name;
+  if(typeof m.baseInvert==='boolean')layer.baseInvert=m.baseInvert;
+  return layer
+ });
+ result.heals=list(data?.heals).filter(h=>h&&[h.x,h.y,h.sx,h.sy,h.r,h.feather,h.opacity].every(Number.isFinite)&&h.r>0);
+ return result
 }
 function activePart(){return mask()?.parts?.[partIndex]||mask()}
 function previewSettings(){

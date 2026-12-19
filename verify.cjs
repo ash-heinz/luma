@@ -9,7 +9,7 @@ class OffscreenCanvas{
 const elements=new Map();
 function dom(k){
  if(['#wheel','#curve'].includes(k))return null;
- if(!elements.has(k))elements.set(k,{style:{setProperty:noop},addEventListener:noop,classList:{toggle:noop,add:noop,remove:noop},getContext:()=>({}),scrollIntoView:noop});
+ if(!elements.has(k))elements.set(k,{style:{setProperty:noop},addEventListener:noop,setAttribute:noop,classList:{toggle:noop,add:noop,remove:noop},getContext:()=>({}),scrollIntoView:noop});
  return elements.get(k)
 }
 const memory=new Map();
@@ -46,5 +46,16 @@ vm.runInContext(`{
  s.crop={x:.25,y:0,w:.5,h:1};assert.equal(dimensionsLabel(),'768 × 1024');
  rotate(1);assert.equal(dimensionsLabel(),'1024 × 768');rotate(-1);assert.equal(dimensionsLabel(),'768 × 1024');
  for(const type of Object.keys(maskTypes)){tool='masks';addMask(type);assert.ok(!panel.innerHTML.includes('undefined'))}
+ const damaged=restoreState({exposure:1.25,turn:-9,curves:[null],mix:[[8]],masks:[null,{type:'brush',parts:[null],strokes:[{}]}],crop:{x:0},points:['bad']});
+ assert.equal(damaged.exposure,1.25);assert.equal(damaged.turn,0);assert.equal(damaged.crop.w,1);
+ assert.equal(damaged.curves[0][1][0],255);assert.equal(damaged.mix.length,8);assert.equal(damaged.masks[0].strokes.length,0);
+ const layer={...newMask('radial'),line:[.5,.5,.7,.6],parts:[{...newShape('linear'),op:'Subtract',line:[0,0,1,1]}],baseInvert:true};
+ const restored=restoreState({masks:[layer],crop:{x:.2,y:.1,w:.75,h:.8},curves});
+ assert.equal(restored.masks[0].parts[0].op,'Subtract');assert.equal(restored.masks[0].baseInvert,true);
+ assert.equal(restored.crop.w,.75);assert.deepEqual(restored.curves,curves);
+ const save=localStorage.setItem;localStorage.setItem=()=>{throw Error('quota')};
+ assert.equal(persist(),false);assert.ok(p.unsaved);
+ localStorage.setItem=save;assert.ok(persist());assert.ok(!p.unsaved);
+ console.log('Damaged state recovery, mask migration and quota recovery passed');
  console.log('Panel generation, state save/restore, undo/redo, crop, rotation and mask controls passed');
 }`,sandbox)
