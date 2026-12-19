@@ -37,6 +37,9 @@ async function test({assert,readImage,createCanvas,save,fs,files,dng,blobAt}){
  let rawHandler;
  // Native Canvas returns a different concrete class from its constructor.
  const shim={self:worker,ImageData,OffscreenCanvas:createCanvas(1,1).constructor};
+ const localWorker=cameraWorkerCode(true);
+ assert.ok(!localWorker.includes('import.meta.url')&&!localWorker.includes('export default Module'));
+ new Function(localWorker);
  const cameraSource='const {self,ImageData,OffscreenCanvas}=globalThis.__testShim;\n'+cameraWorkerCode();
  globalThis.__testShim=shim;
  try{

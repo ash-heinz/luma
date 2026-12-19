@@ -46,11 +46,6 @@ async function run(){
    });
    console.log(width,height,layout);
    await screen('develop-'+width);
-   if(process.env.LUMA_REVIEW && (width===1440||width===390)){
-    // Only the bundled sample is displayed here, before any file import.
-    const bytes=await page.screenshot({type:'jpeg',quality:55});
-    for(const part of bytes.toString('base64').match(/.{1,3000}/g))console.log('SAMPLE-'+width+' '+part);
-   }
    assert.ok(!layout.overflow&&!layout.overlap&&layout.photo.every(n=>n>50)&&layout.rail>40&&layout.exportRight<=width+1);
   }
   await page.setViewportSize(viewport);

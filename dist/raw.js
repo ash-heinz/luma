@@ -58,19 +58,22 @@ async function decodeWorker(){
   }catch(e){self.postMessage({error:e?.message||'Camera format not supported'})}
  };
 }
-function cameraWorkerCode(){
- return rawDecoder.js+'\n'+tiffPixels.toString()+'\n'+rawOptions.toString()+'\n'+decodeCamera.toString()+'\n('+decodeWorker.toString()+')();'
+function cameraWorkerCode(classic=false){
+ // A local file cannot reliably load a module worker from an opaque origin.
+ // Keep the vendor file intact and adapt just its module wrapper for Blob URLs.
+ const decoder=classic?rawDecoder.js.replaceAll('import.meta.url','self.location.href').replace('export default Module;',''):rawDecoder.js;
+ return decoder+'\n'+tiffPixels.toString()+'\n'+rawOptions.toString()+'\n'+decodeCamera.toString()+'\n('+decodeWorker.toString()+')();'
 }
 async function developFile(file,settings,allowPreview=true){
  if(file.size>320*1024*1024)throw Error('Camera file exceeds 320 MB');
- const src=rawDecoder.worker||URL.createObjectURL(new Blob([cameraWorkerCode()],{type:'text/javascript'}));
+ const src=rawDecoder.worker||URL.createObjectURL(new Blob([cameraWorkerCode(true)],{type:'text/javascript'}));
  let timer,w;
  try{
   const result=await new Promise((resolve,reject)=>{
-   w=new Worker(src,{type:'module',name:'luma-raw'});
+   w=new Worker(src,{type:rawDecoder.worker?'module':'classic',name:'luma-raw'});
    decodeJob=()=>reject(Error('Cancelled'));
    timer=setTimeout(()=>reject(Error('RAW processing timed out')),180000);
-   w.onerror=e=>{e.preventDefault();reject(Error('RAW worker unavailable'))};
+   w.onerror=e=>{e.preventDefault();reject(Error(e.message||'RAW worker unavailable'))};
    w.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
    const wasm=Uint8Array.from(atob(rawDecoder.bin),c=>c.charCodeAt(0));
    w.postMessage({file,settings,allowPreview,wasm},[wasm.buffer])
