@@ -63,8 +63,7 @@ function cameraWorkerCode(){
 }
 async function developFile(file,settings,allowPreview=true){
  if(file.size>320*1024*1024)throw Error('Camera file exceeds 320 MB');
- const code=cameraWorkerCode();
- const src=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+ const src=rawDecoder.worker||URL.createObjectURL(new Blob([cameraWorkerCode()],{type:'text/javascript'}));
  let timer,w;
  try{
   const result=await new Promise((resolve,reject)=>{
@@ -83,7 +82,7 @@ async function developFile(file,settings,allowPreview=true){
    if(!result.renderFile)throw Error('Could not create the display copy')
   }
   return {raw:result.raw,renderFile:result.renderFile}
- }finally{decodeJob=null;clearTimeout(timer);w?.terminate();URL.revokeObjectURL(src)}
+ }finally{decodeJob=null;clearTimeout(timer);w?.terminate();if(!rawDecoder.worker)URL.revokeObjectURL(src)}
 }
 function cameraLabel(a){
  const r=a.raw;if(!r)return '';
@@ -172,7 +171,7 @@ async function checkBrowser(){
     return sample[i]>sample[(i+1)%3]+75&&sample[i]>sample[(i+2)%3]+75
    });
    add('DNG color and size',ok);images.push({name:'DNG test',pic,raw:result.raw})
-  }catch{add('DNG decoding',false)}
+  }catch(err){console.warn('DNG diagnostic',err.message);add('DNG decoding',false)}
   if(processing.stop)return;
   progress.value=1;
   const sample=photos.find(a=>a.id==='demo0');

@@ -32,7 +32,11 @@ function createServer() {
  }
  files.set('/',files.get('/index.html'));
  return http.createServer({requestTimeout:15000, headersTimeout:10000}, (req,res)=>{
-  res.setHeader('Content-Security-Policy',policy);
+  const cameraWorker = req.url.split('?')[0]==='/camera-worker.js';
+  res.setHeader('Content-Security-Policy', cameraWorker ?
+   "default-src 'none'; script-src 'self' 'unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'" : policy);
+  res.setHeader('Cross-Origin-Opener-Policy','same-origin');
+  res.setHeader('Cross-Origin-Embedder-Policy','require-corp');
   res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Cross-Origin-Resource-Policy','same-origin');

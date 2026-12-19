@@ -22,6 +22,12 @@ test('production server serves the complete app and nothing outside the release'
  assert.equal(await index.text(),read('index.html').toString());
  assert.match(index.headers.get('content-security-policy'),/worker-src 'self' blob:/);
  assert.equal(index.headers.get('x-content-type-options'),'nosniff');
+ assert.equal(index.headers.get('cross-origin-embedder-policy'),'require-corp');
+ assert.equal(index.headers.get('cross-origin-opener-policy'),'same-origin');
+ assert.ok(!index.headers.get('content-security-policy').includes("'unsafe-eval'"));
+ const decoder=await request('camera-worker.js');
+ assert.match(decoder.headers.get('content-security-policy'),/'unsafe-eval'/);
+ assert.ok(release.assets.includes('camera-worker.js'));
  const tag=index.headers.get('etag');
  assert.equal((await request('?launch=app',{headers:{'If-None-Match':tag}})).status,304);
  const compressed=await request('decoder.js',{headers:{'Accept-Encoding':'br'}});

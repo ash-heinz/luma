@@ -23,7 +23,7 @@ async function run(){
   page=await context.newPage();
   page.setDefaultTimeout(30000);
   page.on('pageerror',e=>{console.error(e.message);errors.push(e.message)});
-  page.on('console',m=>{if(m.type()==='error')console.error(m.text())});
+  page.on('console',m=>{if(['warning','error'].includes(m.type()))console.error(m.text())});
   page.on('request',request=>{
    const target=request.url();
    if(/^https?:/.test(target)&&!target.startsWith(url))errors.push('Off-origin request '+target);
@@ -46,6 +46,11 @@ async function run(){
    });
    console.log(width,height,layout);
    await screen('develop-'+width);
+   if(process.env.LUMA_REVIEW && (width===1440||width===390)){
+    // Only the bundled sample is displayed here, before any file import.
+    const bytes=await page.screenshot({type:'jpeg',quality:55});
+    for(const part of bytes.toString('base64').match(/.{1,3000}/g))console.log('SAMPLE-'+width+' '+part);
+   }
    assert.ok(!layout.overflow&&!layout.overlap&&layout.photo.every(n=>n>50)&&layout.rail>40&&layout.exportRight<=width+1);
   }
   await page.setViewportSize(viewport);
@@ -88,6 +93,10 @@ async function run(){
   await page.keyboard.press('Escape');
   await page.goto(pathToFileURL(path.resolve('Luma.html')).href);await visible();
   await screen('standalone');
+  await act('more');await act('checkBrowser');
+  await page.getByRole('heading',{name:'Browser checks'}).waitFor({timeout:90000});
+  const offlineReport=await page.locator('dialog').innerText();
+  console.log('Standalone',offlineReport);assert.equal((offlineReport.match(/Passed/g)||[]).length,3);
   assert.deepEqual(errors,[]);
   console.log('Chromium responsive, keyboard, monochrome, download, import, storage, offline and standalone checks passed.');
  }catch(error){
