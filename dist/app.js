@@ -103,7 +103,7 @@ function layout(){
  const x=Math.max(0,(W-sw)/2+6),y=Math.max(0,(H-sh)/2+6);
  pan=[clamp(pan[0],-x,x),clamp(pan[1],-y,y)];
  Object.assign(frame.style,{width:W+'px',height:H+'px',transform:'translate('+pan[0]+'px,'+(pan[1]+(zoom?0:Math.round((gap-8)/3)))+'px)'});
- $('#level').textContent=zoom?Math.round(zoom*100)+'%':'Fit';
+ $('#level').textContent=zoom?Math.round(zoom*100)+'%':sw>=640?'Fit  ·  '+Math.round(fit*100)+'%':'Fit';
  frame.style.setProperty('--cut',cut*100+'%');
  frame.classList.toggle('split',split&&!show);frame.classList.toggle('show',show);
  frame.style.cursor=pick?'crosshair':space?'grab':tool==='crop'?'move':['masks','heal'].includes(tool)?'crosshair':zoom?'grab':'zoom-in';
@@ -138,13 +138,24 @@ function bytes(n){return n>1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024
 function dimensionsLabel(){const [w,h]=dimensions(s.crop);return w+' × '+h}
 function meta(){
  $('#name').textContent=p.name;
+ photo.setAttribute?.('aria-label','Edited photo · '+p.name);
  $('#meta').innerHTML='<span>'+dimensionsLabel()+'</span><span>'+esc(photoKind(p))+'</span><span>'+bytes(p.file?.size||[606642,43623,63438,106558,68871,40876,76606,114440,40799,88906][Number(p.id.slice(4))])+'</span>'
+}
+function storageStatus(){
+ const warning=photos.some(a=>a.unsaved||a.temporary);
+ const message=warning?'Session only':p.file||p.index||p.steps[0].name==='Saved edits'?'Saved locally':'Local editor';
+ const button=$('#saveStatus');
+ $('#saveStatus span').textContent=message;
+ button.classList.toggle('warning',warning);
+ button.title=warning?'Some photos or changes are temporary. Export before closing.':'Storage details · Photos stay in this browser';
 }
 function persist(a=p){
  const data={state:a.state,rating:a.rating,flag:a.flag,meta:a.meta,versions:a.versions,reject:a.reject};
- if(saveStore(a.id,{...data,thumb:a.thumb.startsWith('data:')&&a.thumb!==a.preview?a.thumb:null}))return true;
- if(saveStore(a.id,data))return true;
- toast('Browser storage is full. Export your edits before leaving.',5000);return false
+ const thumb=a.thumb.startsWith('data:')&&a.thumb!==a.preview?a.thumb:null;
+ a.unsaved=a.temporary||!(thumb&&saveStore(a.id,{...data,thumb})||saveStore(a.id,data));
+ storageStatus();
+ if(a.unsaved)toast('These edits are temporary. Export before closing.',5000);
+ return !a.unsaved;
 }
 function historyButtons(){
  $('[data-act=undo]').disabled=p.index===0;$('[data-act=redo]').disabled=p.index===p.steps.length-1
@@ -164,7 +175,9 @@ function go(index){
  if(!index){p.thumb=p.preview||p.url;film()}p.refreshThumb=true;persist();historyButtons();meta();build();layout();requestRender()
 }
 function film(){
- strip.innerHTML=photos.map((a,i)=>'<button aria-label="'+esc(a.name)+'" title="'+esc(a.name)+'" class="'+(a===p?'selected':'')+'" data-photo="'+i+'"><img draggable="false" alt="" src="'+a.thumb+'">' + (a.raw?'<span class="rawTag">'+(a.raw.preview?'PREVIEW':'RAW')+'</span>':'')+''+(a.reject||a.flag||a.rating?'<span class="badge">'+(a.reject?'Rejected ':a.flag?'⚑ ':'')+(a.rating?'★ '+a.rating:'')+'</span>':'')+'</button>').join('')+'<button class="add" data-act="import" title="Import photos">'+icon('plus')+'</button>';
+ $('#position').textContent=(photos.indexOf(p)+1)+' / '+photos.length;
+ storageStatus();
+ strip.innerHTML=photos.map((a,i)=>'<button aria-label="'+esc(a.name)+'" title="'+esc(a.name)+'" aria-current="'+(a===p)+'" class="'+(a===p?'selected':'')+'" data-photo="'+i+'"><img draggable="false" alt="" src="'+a.thumb+'">' + (a.raw? '<span class="rawTag">'+(a.raw.preview?'PREVIEW':'RAW')+'</span>':'')+''+(a.reject||a.flag||a.rating?'<span class="badge">'+(a.reject?'Rejected ':a.flag?'⚑ ':'')+(a.rating?'★ '+a.rating:'')+'</span>':'')+'</button>').join('')+'<button class="add" data-act="import" title="Import photos">'+icon('plus')+'</button>';
  $('#stars').innerHTML=Array.from({length:5},(_,i)=>'<button data-rating="'+(i+1)+'" class="'+(p.rating>i?'marked':'')+'" title="Rate '+(i+1)+'">'+icon('star')+'</button>').join('');
  $('[data-act=flag]').classList.toggle('on',p.flag);
 }
@@ -223,7 +236,7 @@ function group(id,arr,at){return '<div class="group">'+arr.map((n,i)=>'<button d
 function swatches(id,cols,at,titles){return '<div class="swatches">'+cols.map((c,i)=>'<button data-'+id+'="'+i+'" title="'+titles[i]+'" aria-label="'+titles[i]+'" style="--swatch:'+c+'" class="'+(at===i?'on':'')+'"></button>').join('')+'</div>'}
 function sectionContent(title,keys){
  const special=studioSection(title);if(special!=null)return special;
- if(title==='Color')return '<div class="field wb"><label for="white">White balance</label>'+select('white',['As Shot','Auto','Daylight','Cloudy','Shade','Tungsten','Fluorescent','Flash','Custom'],s.wb)+act('pick','','drop',pick==='wb'?'on':'','Sample white balance')+'</div>'+sliders(keys.slice(0,4))+check('bw','Black & white',s.bw);
+ if(title==='Color')return '<div class="field wb"><label for="white">White balance</label>'+select('white',['As Shot','Auto','Daylight','Cloudy','Shade','Tungsten','Fluorescent','Flash','Custom'],s.wb)+act('pick','','drop',pick==='wb'?'on':'','Sample white balance')+'</div>'+sliders(keys.slice(0,4));
  if(title==='Tone Curve')return curveOptions()+group('channel',['RGB','Red','Green','Blue'],channel)+'<canvas id="curve" width="560" height="420"></canvas><div class="between"><span class="help">Click to add · Double-click to remove</span>'+act('clearChannel','','reset','mini','Reset channel')+'</div>'+slide('curveSat')+zoneControls();
  if(title==='Color Mixer')return mixTools()+swatches('hue',colors,hue,['Red','Orange','Yellow','Green','Aqua','Blue','Purple','Magenta'])+['Hue','Saturation','Luminance'].map((n,i)=>slide('mix.'+hue+'.'+i,n,null,i===0?colors[(hue+7)%8]+','+colors[hue]+','+colors[(hue+1)%8]:i===1?'#727272,'+colors[hue]:'#232323,'+colors[hue]+',#eeeeee')).join('');
  if(title==='Color Grading')return group('grade',['Shadows','Mids','Highlights','Global'],grade)+'<canvas id="wheel" width="380" height="380"></canvas>'+slide('grades.'+grade+'.0','Hue',[0,359],gradients.rainbow)+slide('grades.'+grade+'.1','Saturation',[0,100])+slide('grades.'+grade+'.2','Luminance')+sliders(['blending','balance']);
@@ -231,7 +244,9 @@ function sectionContent(title,keys){
  return sliders(keys)
 }
 function editPanel(){
- return Object.entries({Profile:sections.Profile,...sections}).map(([title,[ic,...keys]])=>{
+ const profile='<section class="profileRow"><div class="profileQuick"><label for="profile">Profile</label>'+select('profile',profiles,s.profile)+'<button type="button" data-act="mono" aria-pressed="'+s.bw+'" title="Black & white (V)">B&amp;W</button></div>'+
+ (s.profile==='Standard'?'':'<div class="content">'+slide('profileAmount')+'<div class="row">'+act('standard','Reset profile','reset','mini')+'<button class="bypass" data-bypass="Profile" title="Hold to preview without profile">'+icon('eye',15)+'</button></div></div>')+'</section>';
+ return profile+Object.entries(sections).filter(([title])=>title!=='Profile').map(([title,[ic,...keys]])=>{
   const changed=keys.some(k=>JSON.stringify(s[k])!==JSON.stringify(neutral[k]));
   return '<section class="'+(expanded.has(title)?'':'closed')+'"><div class="sectionTop"><button class="toggle" data-section="'+title+'" aria-expanded="'+expanded.has(title)+'">'+icon(ic)+title+icon('up',16)+'</button>'+'<button class="bypass" data-bypass="'+title+'" title="Hold to preview without '+title+'" aria-label="Preview without '+title+'" '+(!changed?'hidden':'')+'>'+icon('eye',15)+'</button>'+(title==='Light'?act('auto','Auto','','auto','Auto light'):'')+'<button class="mini" data-reset="'+title+'" title="Reset '+title+'" '+(!changed?'hidden':'')+'>'+icon('reset')+'</button></div><div class="content">'+(expanded.has(title)?sectionContent(title,keys):'')+'</div></section>'
  }).join('')
@@ -569,7 +584,7 @@ function popup(el,rows){
  menu.style.left=clamp(r.left,6,innerWidth-W-6)+'px';menu.style.top=(r.bottom+H+6>innerHeight?Math.max(6,r.top-H-6):r.bottom+6)+'px'
 }
 function modal(title,html,cls=''){
- menu.hidden=true;dialog.className=cls;dialog.innerHTML='<div class="between"><h2>'+esc(title)+'</h2>'+act('close','','x','','Close')+'</div>'+html;
+ menu.hidden=true;dialog.className=cls;dialog.innerHTML='<div class="between"><h2 id="dialogTitle">'+esc(title)+'</h2>'+act('close','','x','','Close')+'</div>'+html;
  if(!dialog.open)dialog.showModal();dialog.scrollTop=0
 }
 function keylines(rows,keys=false){return rows.map(([left,right])=>'<div class="keyline"><span>'+esc(left)+'</span><span>'+(keys?'<kbd>'+right+'</kbd>':esc(right))+'</span></div>').join('')}
@@ -629,7 +644,7 @@ async function action(id,el){
  if(id.startsWith('delete-')){pick='';partIndex=-1;s.masks=s.masks.filter(a=>a.id!==+id.slice(7));maskId=s.masks.at(-1)?.id;commit('Delete mask',true);return}
  if(id.startsWith('delPreset-')){custom.splice(+id.slice(10),1);saveStore('presets',custom);build();return action('managePresets')}
  switch(id){
-  case 'more':popup(el,[['reference','Reference view','compare'],['merge','Photo merge','copy'],['organize','Organize photo','edit'],['batch','Batch edit and export','batch','B'],['batchUndo','Undo last batch','undo'],'-',['copy','Copy settings','copy','Ctrl+C'],['paste','Paste settings','paste','Ctrl+V'],['reset','Reset edits','reset'], '-', ['grid','All photos','grid','G'],['info','Photo info','info','I'],['help','Help & shortcuts','help','?'],['checkBrowser','Check this browser','check'],['credits','Decoder notices','info']]);break;
+  case 'more':popup(el,[['storage','Local storage','info'],['reference','Reference view','compare'],['merge','Photo merge','copy'],['organize','Organize photo','edit'],['batch','Batch edit and export','batch','B'],['batchUndo','Undo last batch','undo'],'-',['copy','Copy settings','copy','Ctrl+C'],['paste','Paste settings','paste','Ctrl+V'],['reset','Reset edits','reset'], '-', ['grid','All photos','grid','G'],['info','Photo info','info','I'],['help','Help & shortcuts','help','?'],['checkBrowser','Check this browser','check'],['credits','Decoder notices','info']]);break;
   case 'checkBrowser':return checkBrowser();
   case 'info':infoPanel();break;
   case 'credits':modal('RAW decoder','<pre class="notices">'+esc(rawDecoder.notice)+'</pre>');break;
@@ -654,6 +669,18 @@ async function action(id,el){
   case 'hist':$('#histogram').classList.toggle('closed');break;
   case 'dark':case 'bright':{const i=+(id==='bright');clip[i]=!clip[i];el.classList.toggle('on',clip[i]);requestRender();break}
   case 'auto':autoLight();break;
+  case 'standard':s.profile='Standard';s.profileAmount=100;commit('Reset profile',true);break;
+  case 'mono':s.bw=!s.bw;commit('Black & white',true);break;
+  case 'storage':{
+   const missing=photos.filter(a=>a.temporary||a.unsaved);
+   modal('Local storage','<p>Photos and adjustments stay in this browser on this device. Clearing site data or using a private window can remove your library. Keep your original files and export finished edits.</p>'+
+    (missing.length?'<h3>Export before closing</h3><p>Browser storage could not save these photos or edits.</p><div class="filelist">'+missing.map(a=>esc(a.name)).join('<br>')+'</div>'+act('retryStorage','Retry saving','reset','secondary wide'):'')+act('close','Done','','primary btn wide'));break
+  }
+  case 'retryStorage':{
+   const pending=photos.filter(a=>a.temporary||a.unsaved);el.disabled=true;
+   for(const a of pending){if(a.temporary)await savePhoto(a);persist(a)}
+   dialog.close();storageStatus();toast(pending.some(a=>a.temporary||a.unsaved)?'Some edits are still temporary. Export before closing.':'Saved locally');break
+  }
   case 'pick':pick=pick?'':'wb';build();layout();if(pick)toast('Click a neutral gray or white area.');break;
   case 'clearChannel':s.curves[channel]=[[0,0],[255,255]];commit('Reset curve',true);break;
   case 'ccw':case 'cw':case 'flipX':case 'flipY':rotate(id==='cw'?1:id==='ccw'?-1:id);break;
@@ -700,14 +727,14 @@ document.addEventListener('click',e=>{
 panel.addEventListener('change',e=>{
  const el=e.target;
  switch(el.id){
- case 'profile':case 'style':s[el.id]=el.value;commit(el.value,true);break;
+ case 'profile':if(el.value==='Standard')s.profileAmount=100;s.profile=el.value;commit(el.value,true);break;
+ case 'style':s[el.id]=el.value;commit(el.value,true);break;
  case 'constrain':s.constrain=el.checked;commit('Constrain crop');resetButtons();break;
  case 'pointView':visualPoint=el.checked;requestRender();break;
  case 'shapeInvert':if(activePart()===mask())mask().baseInvert=el.checked;else activePart().invert=el.checked;commit('Invert component');break;
  case 'spots':showSpots=el.checked;build();requestRender();break;
  case 'gridStyle':gridStyle=el.value;drawGuides();break;
  case 'ratio':changeRatio();break;
- case 'bw':s.bw=el.checked;commit('Black & white',true);break;
  case 'white':{
   s.wb=el.value;
   const pairs={'As Shot':[0,0],Daylight:[6,1],Cloudy:[15,3],Shade:[24,6],Tungsten:[-33,-2],Fluorescent:[-14,17],Flash:[8,4]};

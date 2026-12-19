@@ -1,5 +1,6 @@
 // Manual controls. Helpers here only run after the editor state has been created.
 let pointIndex=0,visualPoint=false,partIndex=-1,bypass='',showSpots=false,spotThreshold=35,gridStyle='Thirds',presetBlend=null;
+const profiles=['Standard','Portrait','Landscape','Vivid','Flat','Warm','Cool','Matte','Monochrome'];
 const healModes=['Heal','Clone','Red eye','Pet eye'];
 const bands=['Red','Orange','Yellow','Green','Aqua','Blue','Purple','Magenta'];
 const bandHue=[0,30,60,120,180,230,275,320];
@@ -67,7 +68,7 @@ function pointUI(local=false){
 }
 function studioSection(title){
  switch(title){
-  case 'Profile':return field('profile','Profile',['Standard','Portrait','Landscape','Vivid','Flat','Warm','Cool','Matte','Monochrome'],s.profile)+(s.profile==='Standard'?'<p class="help">Choose a starting look independently of your sliders.</p>':slide('profileAmount'));
+  case 'Profile':return slide('profileAmount');
   case 'Point Color':return pointUI();
   case 'Color Mixer':if(s.bw||s.profile==='Monochrome'&&s.profileAmount>0)return h3('Black & white mix')+act('target3','Target on photo','drop',pick==='target3'?'on wide':'secondary wide')+bands.map((name,i)=>slide('monoMix.'+i,name,[-100,100],'#25262a,'+colors[i]+',#ececec')).join('');break;
   case 'Effects':return sliders(['texture','clarity','dehaze'])+h3('Glow')+slide('glow')+sub('Glow settings',sliders(['glowSize','glowThreshold']))+h3('Post-crop vignette')+slide('vignette')+sub('Vignette settings',field('style','Style',['Highlight priority','Color priority','Paint overlay'],s.style)+sliders(['midpoint','roundness','feather'])+(s.style==='Paint overlay'?'':slide('protect')))+h3('Film grain')+sliders(['grain','grainSize','roughness']);

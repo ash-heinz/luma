@@ -149,8 +149,9 @@ function miniature(im){
  t.width=Math.max(1,Math.round(w*z));t.height=Math.max(1,Math.round(h*z));
  t.getContext('2d').drawImage(im,0,0,t.width,t.height);return t.toDataURL('image/jpeg',.9)
 }
-function savePhoto(a){
- return dbRun('put',{id:a.id,file:a.file,renderFile:a.renderFile,thumb:a.preview,raw:a.raw,settings:a.settings})
+async function savePhoto(a){
+ const ok=await dbRun('put',{id:a.id,file:a.file,renderFile:a.renderFile,thumb:a.preview,raw:a.raw,settings:a.settings});
+ a.temporary=!ok;return !!ok
 }
 // Optional local smoke test. No user image is read, written or downloaded.
 async function checkBrowser(){
